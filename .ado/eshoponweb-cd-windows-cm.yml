@@ -1,24 +1,161 @@
+
+trigger: none
+pr: none
+
+parameters:
+- name: deployInfrastructure
+  displayName: Autorizar despliegue de infraestructura
+  type: boolean
+  default: false
+
 variables:
-  resource-group: 'AZ400-EWebShop-NAME'
-  location: 'centralus'
+  resourceGroup: 'rg-az400-lab'
+  location: 'westus2'
   templateFile: 'infra/simple-windows-vm.bicep'
-  azureserviceconnection: 'azure subs'
+  azureServiceConnection: 'sc-azure-students'
+
+pool:
+  vmImage: ubuntu-latest
 
 stages:
-- stage: Deploy
-  displayName: Deploy the Bicep template
+
+# ==========================================
+# STAGE 1: COMPILACION
+# ==========================================
+
+- stage: Build
+  displayName: Compilacion Bicep
   jobs:
-  - job: Deploy
-    pool:
-      vmImage: ubuntu-latest
+  - job: BuildBicep
+    displayName: Compilar plantillas
     steps:
     - checkout: self
+
+    - bash: |
+        set -euo pipefail
+
+        az bicep install
+        az bicep version
+
+        az bicep build \
+          --file infra/storage.bicep \
+          --stdout > /dev/null
+
+        az bicep build \
+          --file "$(templateFile)" \
+          --stdout > /dev/null
+
+        echo "Compilacion Bicep exitosa"
+      displayName: Compilar modulo y plantilla principal
+
+# ==========================================
+# STAGE 2: VALIDACION
+# ==========================================
+
+- stage: Validate
+  displayName: Validacion de infraestructura
+  dependsOn: Build
+  jobs:
+  - job: ValidateInfrastructure
+    steps:
+    - checkout: self
+
     - task: AzureCLI@2
+      displayName: Validar plantilla en Azure
       inputs:
-        azureSubscription: $(azureserviceconnection)
-        scriptType: 'bash'
-        scriptLocation: 'inlineScript'
+        azureSubscription: $(azureServiceConnection)
+        scriptType: bash
+        scriptLocation: inlineScript
         inlineScript: |
-          az group create -l $(location) -n $(resource-group)
-          
-          az deployment group create -f $(templateFile) -g $(resource-group)
+          set -euo pipefail
+
+          az deployment group validate \
+            --resource-group "$(resourceGroup)" \
+            --template-file "$(templateFile)" \
+            --parameters location="$(location)" \
+                         adminPassword="$VM_ADMIN_PASSWORD"
+
+          echo "Validacion exitosa"
+      env:
+        VM_ADMIN_PASSWORD: $(VM_ADMIN_PASSWORD)
+
+# ==========================================
+# STAGE 3: PREVISUALIZACION
+# ==========================================
+
+- stage: Preview
+  displayName: Previsualizacion What-if
+  dependsOn: Validate
+  jobs:
+  - job: PreviewInfrastructure
+    steps:
+    - checkout: self
+
+    - task: AzureCLI@2
+      displayName: Revisar cambios previstos
+      inputs:
+        azureSubscription: $(azureServiceConnection)
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+
+          az deployment group what-if \
+            --resource-group "$(resourceGroup)" \
+            --template-file "$(templateFile)" \
+            --parameters location="$(location)" \
+                         adminPassword="$VM_ADMIN_PASSWORD"
+      env:
+        VM_ADMIN_PASSWORD: $(VM_ADMIN_PASSWORD)
+
+# ==========================================
+# STAGE 4: DESPLIEGUE
+# ==========================================
+
+- stage: Deploy
+  displayName: Despliegue de infraestructura
+  dependsOn: Preview
+  condition: and(succeeded(), ${{ eq(parameters.deployInfrastructure, true) }})
+
+  jobs:
+
+  - job: ApproveDeployment
+    displayName: Revision manual del What-if
+    pool: server
+    timeoutInMinutes: 60
+    steps:
+    - task: ManualValidation@1
+      timeoutInMinutes: 30
+      inputs:
+        notifyUsers: ''
+        instructions: 'Revisar el resultado What-if y aprobar solamente los cambios esperados.'
+        onTimeout: reject
+
+  - job: DeployInfrastructure
+    dependsOn: ApproveDeployment
+    steps:
+    - checkout: self
+
+    - task: AzureCLI@2
+      displayName: Desplegar plantilla Bicep
+      inputs:
+        azureSubscription: $(azureServiceConnection)
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+
+          az deployment group create \
+            --name "az400-$(Build.BuildId)" \
+            --resource-group "$(resourceGroup)" \
+            --template-file "$(templateFile)" \
+            --parameters location="$(location)" \
+                         adminPassword="$VM_ADMIN_PASSWORD"
+
+          az resource list \
+            --resource-group "$(resourceGroup)" \
+            --output table
+
+          echo "Despliegue exitoso"
+      env:
+        VM_ADMIN_PASSWORD: $(VM_ADMIN_PASSWORD)
