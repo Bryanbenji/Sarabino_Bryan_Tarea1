@@ -17,7 +17,7 @@ param publicIpName string = 'myPublicIP'
   'Dynamic'
   'Static'
 ])
-param publicIPAllocationMethod string = 'Dynamic'
+param publicIPAllocationMethod string = 'Static'
 
 @description('SKU for the Public IP used to access the Virtual Machine.')
 @allowed([
@@ -55,7 +55,7 @@ param publicIpSku string = 'Standard'
 param OSVersion string = '2022-datacenter-azure-edition'
 
 @description('Size of the virtual machine.')
-param vmSize string = 'Standard_B1ms'
+param vmSize string = 'Standard_B2as_v2'
 
 @description('Location for all resources.')
 param location string = resourceGroup().location
