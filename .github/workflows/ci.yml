@@ -3,6 +3,11 @@ name: Integracion continua Comercial Andina
 'on':
   push:
     branches: [main]
+    paths-ignore:
+      - 'scripts/control.py'
+      - 'scripts/limite.txt'
+      - '.github/workflows/control.yml'
+      - 'README_Tarea4.md'
 
   pull_request:
     branches: [main]
