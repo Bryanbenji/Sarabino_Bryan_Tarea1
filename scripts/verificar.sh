@@ -5,7 +5,7 @@ version=$2
 limite=$3
 for ruta in salud pedidos/limite; do
   archivo=$(mktemp)
-  codigo=$(curl --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
+  codigo=$(curl --silent --show-error --retry 8 --retry-all-errors --retry-delay 1 \
     --max-time 4 -o "$archivo" -w '%{http_code}' "http://127.0.0.1:$puerto/$ruta")
   echo "GET :$puerto/$ruta HTTP $codigo $(cat "$archivo")"
   test "$codigo" = 200
