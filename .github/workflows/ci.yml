@@ -10,7 +10,7 @@ name: Integracion continua Comercial Andina
   workflow_dispatch:
 
 env:
-  MAINTENANCE_MODE: 'true'
+  MAINTENANCE_MODE: 'false'
 
 permissions:
   contents: read
