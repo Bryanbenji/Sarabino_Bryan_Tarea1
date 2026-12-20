@@ -30,7 +30,7 @@
       "properties": {
         "deleteRetentionPolicy": {
           "enabled": true,
-          "days": 14
+          "days": 30
         }
       }
     },

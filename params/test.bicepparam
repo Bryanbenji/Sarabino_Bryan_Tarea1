@@ -4,4 +4,4 @@ param environment = 'test'
 param location = 'eastus'
 param resourcePrefix = 'stdevops'
 param storageSku = 'Standard_LRS'
-param retentionDays = 14
+param retentionDays = 30
