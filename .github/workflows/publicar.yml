@@ -1,0 +1,52 @@
+name: Publicar imagen comprobada
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      limite:
+        required: true
+        type: number
+    outputs:
+      imagen:
+        value: ${{ jobs.publicar.outputs.imagen }}
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      imagen: ${{ steps.push.outputs.imagen }}
+    env:
+      VERSION: ${{ inputs.version }}
+      LIMITE: ${{ inputs.limite }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Construir y comprobar la imagen local
+        run: |
+          imagen="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          echo "IMAGEN=$imagen" >> "$GITHUB_ENV"
+          docker build --build-arg VERSION="$VERSION" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$imagen" .
+          docker run -d --name base -p 127.0.0.1:8081:8080 "$imagen"
+          docker run -d --name configurado -p 127.0.0.1:8082:8080 -e LIMITE_PEDIDOS=5 "$imagen"
+          bash scripts/verificar.sh 8081 "$VERSION" "$LIMITE"
+          bash scripts/verificar.sh 8082 "$VERSION" 5
+      - name: Publicar en GHCR sin reconstruir
+        id: push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGEN" | tee push.log
+          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' push.log | tail -1 | cut -d' ' -f2)
+          test -n "$digest"
+          referencia="${IMAGEN%:*}@$digest"
+          echo "Publicado $VERSION $referencia"
+          echo "imagen=$referencia" >> "$GITHUB_OUTPUT"

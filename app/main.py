@@ -13,7 +13,7 @@ def estado_por_tiempo(milisegundos):
 
 class Manejador(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ("/", "/salud"):
+        if self.path not in ("/", "/salud", "/pedidos/limite"):
             self.send_error(404, "Ruta no encontrada")
             return
         mantenimiento = (
@@ -21,7 +21,11 @@ class Manejador(BaseHTTPRequestHandler):
             and os.getenv("MAINTENANCE_MODE", "false").strip().lower() == "true"
         )
         estado = "mantenimiento" if mantenimiento else "activo"
-        respuesta = {"aplicacion": "portal-pedidos", "estado": estado, "version": "1.0"}
+        version = os.getenv("APP_VERSION", "1.0")
+        respuesta = {"aplicacion": "portal-pedidos", "estado": estado, "version": version}
+        if self.path == "/pedidos/limite":
+            predeterminado = {"1.0": 10, "2.0": 20}[version]
+            respuesta["limite"] = int(os.getenv("LIMITE_PEDIDOS", predeterminado))
         datos = json.dumps(respuesta).encode("utf-8")
         self.send_response(503 if mantenimiento else 200)
         self.send_header("Content-Type", "application/json; charset=utf-8")

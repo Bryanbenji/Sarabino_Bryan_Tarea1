@@ -232,3 +232,62 @@ jobs:
           done
           echo "El portal no respondió a tiempo."
           exit 1
+
+  publicar_v1:
+    needs: preparar_artefacto
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publicar.yml
+    with:
+      version: '1.0'
+      limite: 10
+
+  publicar_v2:
+    needs: preparar_artefacto
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publicar.yml
+    with:
+      version: '2.0'
+      limite: 20
+
+  recuperar_test:
+    name: Verificar recuperación exclusiva de test
+    needs: [publicar_v1, publicar_v2]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      V1: ${{ needs.publicar_v1.outputs.imagen }}
+      V2: ${{ needs.publicar_v2.outputs.imagen }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Descargar por digest desde GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$V1"
+          docker pull "$V2"
+      - name: Escenario inicial
+        run: |
+          docker run -d --name dev -p 127.0.0.1:8081:8080 -e LIMITE_PEDIDOS=5 "$V2"
+          docker run -d --name test -p 127.0.0.1:8082:8080 "$V2"
+          docker inspect -f '{{.Id}} {{.State.StartedAt}}' dev | tee dev.inicial
+          bash scripts/verificar.sh 8081 2.0 5
+          bash scripts/verificar.sh 8082 2.0 20
+      - name: Recuperar test y comprobar que dev sigue intacto
+        run: |
+          docker rm -f test
+          docker run -d --name test -p 127.0.0.1:8082:8080 "$V1"
+          bash scripts/verificar.sh 8081 2.0 5
+          bash scripts/verificar.sh 8082 1.0 10
+          docker inspect -f '{{.Id}} {{.State.StartedAt}}' dev | tee dev.final
+          diff dev.inicial dev.final
