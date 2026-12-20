@@ -1,0 +1,67 @@
+name: Control operativo y seguridad de la imagen 2.0
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/limite.txt'
+      - 'scripts/control.py'
+      - '.github/workflows/control.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  IMAGEN: ghcr.io/bryanbenji/sarabino_bryan_tarea1@sha256:e9eae27fe538f01143eaa1f0cefb23eed0b053607eb3e8c0817bc1659ea0292d
+
+jobs:
+  operativo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Iniciar la imagen publicada
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGEN"
+          docker logout ghcr.io
+          limite=$(cat scripts/limite.txt)
+          echo "LIMITE_PEDIDOS=$limite"
+          docker run -d --name portal -p 127.0.0.1:8080:8080 \
+            -e MAINTENANCE_MODE=false -e LIMITE_PEDIDOS="$limite" "$IMAGEN"
+          curl -fsS --max-time 4 --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/ >/dev/null
+      - name: Evaluar las dos rutas
+        run: python3 scripts/control.py
+      - name: Conservar mediciones incluso si falla el control
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mediciones
+          path: mediciones.json
+          if-no-files-found: error
+
+  seguridad:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exportar imagen por digest para Trivy
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGEN"
+          docker logout ghcr.io
+          docker save "$IMAGEN" -o portal.tar
+      - name: Analizar vulnerabilidades y resumir hallazgos
+        run: |
+          docker run --rm -v "$PWD/portal.tar:/portal.tar:ro" aquasec/trivy:latest \
+            image --input /portal.tar --scanners vuln --format json --no-progress > trivy.json
+          jq -c '[.Results[]?.Vulnerabilities[]?] | group_by(.Severity) | map({nivel:.[0].Severity,total:length})' trivy.json
+          jq -c '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL" or .Severity=="HIGH") | {VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity, Title}] | sort_by(.Severity, (.FixedVersion == null)) | .[:6][]' trivy.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trivy
+          path: trivy.json
