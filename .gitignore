@@ -1,0 +1,9 @@
+*.json
+!bicepconfig.json
+!*.snapshot.json
+.vscode/
+.env
+*.log
+__pycache__/
+*.pyc
+.venv/
